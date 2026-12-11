@@ -1,13 +1,14 @@
 package kovalenko.portfoliorebalancer.controller;
 
 import jakarta.validation.Valid;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
-import kovalenko.portfoliorebalancer.dto.PortfolioCreateRequest;
-import kovalenko.portfoliorebalancer.dto.PortfolioResponse;
-import kovalenko.portfoliorebalancer.dto.PortfolioUpdateRequest;
+import kovalenko.portfoliorebalancer.dto.*;
 import kovalenko.portfoliorebalancer.service.PortfolioService;
 
 import java.net.URI;
@@ -17,6 +18,8 @@ import java.util.List;
 @RequestMapping("/api/v1/portfolios")
 public class PortfolioController {
 
+    private static final int MAX_SIZE = 100;
+
     private final PortfolioService portfolioService;
 
     public PortfolioController(PortfolioService portfolioService) {
@@ -24,8 +27,12 @@ public class PortfolioController {
     }
 
     @GetMapping
-    public List<PortfolioResponse> getAll() {
-        return portfolioService.findAll();
+    public PageResponse<PortfolioResponse> getAll(
+            @RequestParam(defaultValue = "0")  int page,
+            @RequestParam(defaultValue = "20") int size) {
+        int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
+        Pageable pageable = PageRequest.of(page, safeSize, Sort.by("id"));
+        return portfolioService.findAll(pageable);
     }
 
     @GetMapping("/{id}")

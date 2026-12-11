@@ -1,7 +1,12 @@
 package kovalenko.portfoliorebalancer.service;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import kovalenko.portfoliorebalancer.domain.Investor;
 import kovalenko.portfoliorebalancer.domain.Portfolio;
+import kovalenko.portfoliorebalancer.dto.PageResponse;
 import kovalenko.portfoliorebalancer.dto.PortfolioCreateRequest;
 import kovalenko.portfoliorebalancer.dto.PortfolioResponse;
 import kovalenko.portfoliorebalancer.dto.PortfolioUpdateRequest;
@@ -24,12 +29,13 @@ public class PortfolioService {
         this.investorRepository = investorRepository;
     }
 
-    public List<PortfolioResponse> findAll() {
-        return portfolioRepository.findAll().stream()
-                .map(this::toResponse)
-                .toList();
+    @Transactional(readOnly = true)
+    public PageResponse<PortfolioResponse> findAll(Pageable pageable) {
+        Page<Portfolio> page = portfolioRepository.findAll(pageable);
+        return PageResponse.from(page, this::toResponse);
     }
 
+    @Transactional(readOnly = true)
     public List<PortfolioResponse> findByInvestorId(Long investorId) {
         if (!investorRepository.existsById(investorId)) {
             throw new NotFoundException("Investor " + investorId + " not found");
@@ -39,22 +45,24 @@ public class PortfolioService {
                 .toList();
     }
 
+    @Transactional(readOnly = true)
     public PortfolioResponse findById(Long id) {
         Portfolio portfolio = portfolioRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException("Portfolio " + id + " not found"));
         return toResponse(portfolio);
     }
 
+    @Transactional
     public PortfolioResponse create(PortfolioCreateRequest request) {
-        if (!investorRepository.existsById(request.investorId())) {
-            throw new BusinessRuleException(
-                    "Cannot create portfolio for non-existent investor " + request.investorId());
-        }
-        Portfolio portfolio = new Portfolio(null, request.investorId(), request.name(), request.toleranceBand());
+        Investor investor = investorRepository.findById(request.investorId())
+                .orElseThrow(() -> new BusinessRuleException(
+                        "Cannot create portfolio for non-existent investor " + request.investorId()));
+        Portfolio portfolio = new Portfolio(investor, request.name(), request.toleranceBand());
         Portfolio saved = portfolioRepository.save(portfolio);
         return toResponse(saved);
     }
 
+    @Transactional
     public PortfolioResponse update(Long id, PortfolioUpdateRequest request) {
         Portfolio existing = portfolioRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException("Portfolio " + id + " not found"));
@@ -65,12 +73,10 @@ public class PortfolioService {
         if (request.toleranceBand() != null) {
             existing.setToleranceBand(request.toleranceBand());
         }
-
-        Portfolio updated = portfolioRepository.update(id, existing)
-                .orElseThrow(() -> new NotFoundException("Portfolio " + id + " not found"));
-        return toResponse(updated);
+        return toResponse(existing);
     }
 
+    @Transactional
     public void delete(Long id) {
         if (!portfolioRepository.existsById(id)) {
             throw new NotFoundException("Portfolio " + id + " not found");
@@ -81,7 +87,7 @@ public class PortfolioService {
     private PortfolioResponse toResponse(Portfolio portfolio) {
         return new PortfolioResponse(
                 portfolio.getId(),
-                portfolio.getInvestorId(),
+                portfolio.getInvestor().getId(),
                 portfolio.getName(),
                 portfolio.getToleranceBand()
         );

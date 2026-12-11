@@ -1,24 +1,44 @@
 package kovalenko.portfoliorebalancer.domain;
 
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.FetchType;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.JoinColumn;
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.Table;
+
+@Entity
+@Table(name = "portfolios")
 public class Portfolio {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-    private Long investorId;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "investor_id", nullable = false)
+    private Investor investor;
+
+    @Column(nullable = false, length = 100)
     private String name;
-    private double toleranceBand; // допуск в п.п.
 
-    public Portfolio() {}
+    @Column(name = "tolerance_band", nullable = false)
+    private double toleranceBand;
 
-    public Portfolio(Long id, Long investorId, String name, double toleranceBand) {
-        this.id = id;
-        this.investorId = investorId;
+    protected Portfolio() {
+    }
+
+    public Portfolio(Investor investor, String name, double toleranceBand) {
+        this.investor = investor;
         this.name = name;
         this.toleranceBand = toleranceBand;
     }
 
     public Long getId() { return id; }
-    public void setId(Long id) { this.id = id; }
-    public Long getInvestorId() { return investorId; }
-    public void setInvestorId(Long investorId) { this.investorId = investorId; }
+    public Investor getInvestor() { return investor; }
     public String getName() { return name; }
     public void setName(String name) { this.name = name; }
     public double getToleranceBand() { return toleranceBand; }

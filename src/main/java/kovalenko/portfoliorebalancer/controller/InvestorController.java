@@ -1,21 +1,23 @@
 package kovalenko.portfoliorebalancer.controller;
 
 import jakarta.validation.Valid;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
-import kovalenko.portfoliorebalancer.dto.InvestorCreateRequest;
-import kovalenko.portfoliorebalancer.dto.InvestorResponse;
-import kovalenko.portfoliorebalancer.dto.InvestorUpdateRequest;
+import kovalenko.portfoliorebalancer.dto.*;
 import kovalenko.portfoliorebalancer.service.InvestorService;
 
 import java.net.URI;
-import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/investors")
 public class InvestorController {
+
+    private static final int MAX_SIZE = 100;
 
     private final InvestorService investorService;
 
@@ -24,8 +26,12 @@ public class InvestorController {
     }
 
     @GetMapping
-    public List<InvestorResponse> getAll() {
-        return investorService.findAll();
+    public PageResponse<InvestorResponse> getAll(
+            @RequestParam(defaultValue = "0")  int page,
+            @RequestParam(defaultValue = "20") int size) {
+        int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
+        Pageable pageable = PageRequest.of(page, safeSize, Sort.by("id"));
+        return investorService.findAll(pageable);
     }
 
     @GetMapping("/{id}")

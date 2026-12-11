@@ -1,16 +1,18 @@
 package kovalenko.portfoliorebalancer.service;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import kovalenko.portfoliorebalancer.domain.Investor;
 import kovalenko.portfoliorebalancer.dto.InvestorCreateRequest;
 import kovalenko.portfoliorebalancer.dto.InvestorResponse;
 import kovalenko.portfoliorebalancer.dto.InvestorUpdateRequest;
+import kovalenko.portfoliorebalancer.dto.PageResponse;
 import kovalenko.portfoliorebalancer.exception.BusinessRuleException;
 import kovalenko.portfoliorebalancer.exception.NotFoundException;
 import kovalenko.portfoliorebalancer.repository.InvestorRepository;
 import kovalenko.portfoliorebalancer.repository.PortfolioRepository;
-
-import java.util.List;
 
 @Service
 public class InvestorService {
@@ -24,24 +26,27 @@ public class InvestorService {
         this.portfolioRepository = portfolioRepository;
     }
 
-    public List<InvestorResponse> findAll() {
-        return investorRepository.findAll().stream()
-                .map(this::toResponse)
-                .toList();
+    @Transactional(readOnly = true)
+    public PageResponse<InvestorResponse> findAll(Pageable pageable) {
+        Page<Investor> page = investorRepository.findAll(pageable);
+        return PageResponse.from(page, this::toResponse);
     }
 
+    @Transactional(readOnly = true)
     public InvestorResponse findById(Long id) {
         Investor investor = investorRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException("Investor " + id + " not found"));
         return toResponse(investor);
     }
 
+    @Transactional
     public InvestorResponse create(InvestorCreateRequest request) {
-        Investor investor = new Investor(null, request.fullName());
+        Investor investor = new Investor(request.fullName());
         Investor saved = investorRepository.save(investor);
         return toResponse(saved);
     }
 
+    @Transactional
     public InvestorResponse update(Long id, InvestorUpdateRequest request) {
         Investor existing = investorRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException("Investor " + id + " not found"));
@@ -49,18 +54,16 @@ public class InvestorService {
         if (request.fullName() != null) {
             existing.setFullName(request.fullName());
         }
-
-        Investor updated = investorRepository.update(id, existing)
-                .orElseThrow(() -> new NotFoundException("Investor " + id + " not found"));
-        return toResponse(updated);
+        // dirty checking: Hibernate сам сделает UPDATE при commit
+        return toResponse(existing);
     }
 
+    @Transactional
     public void delete(Long id) {
         if (!investorRepository.existsById(id)) {
             throw new NotFoundException("Investor " + id + " not found");
         }
-        boolean hasPortfolios = !portfolioRepository.findByInvestorId(id).isEmpty();
-        if (hasPortfolios) {
+        if (portfolioRepository.existsByInvestorId(id)) {
             throw new BusinessRuleException(
                     "Cannot delete investor " + id + " because they have existing portfolios");
         }
