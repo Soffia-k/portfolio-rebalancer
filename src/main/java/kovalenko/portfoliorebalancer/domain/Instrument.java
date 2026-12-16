@@ -15,7 +15,6 @@ public class Instrument {
 
     public enum Type {
         STOCK,
-        ETF,
         BOND
     }
 

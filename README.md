@@ -32,7 +32,7 @@ notification to the investor.
 | `Investor` | Investor — the owner of portfolios. |
 | `Portfolio` | Portfolio — the investor's "basket" of assets. |
 | `TargetAllocation` | Target allocation by asset class / instrument. |
-| `Instrument` | Financial instrument: stock, ETF, bond. |
+| `Instrument` | Financial instrument: stock, bond. |
 | `Position` | Current position: how many units of an instrument are held in the portfolio. |
 | `Quote` | Instrument quote — the current market price. |
 | `RebalanceProposal` | Rebalancing proposal with calculated costs. |
@@ -77,6 +77,8 @@ V1__init.sql — schema (tables, keys, indexes, constraints)
 
 V2__seed.sql — test data
 
+V3__fix_seed_typos.sql — fix typos in seed portfolio names
+
 ```bash
 docker compose down          # keep data
 docker compose down -v       # drop data (re-run migrations on next start)
@@ -89,17 +91,16 @@ docker compose down -v       # drop data (re-run migrations on next start)
 | GET | `/api/v1/investors?page=0&size=20` | list investors (paginated) | 200 | — |
 | GET | `/api/v1/investors/{id}` | investor by id | 200 | 404 |
 | POST | `/api/v1/investors` | create investor | 201 + Location | 400 |
+| POST | `/api/v1/investors/with-portfolio` | create investor and first portfolio in one transaction | 201 + Location | 400 |
 | PATCH | `/api/v1/investors/{id}` | update investor | 200 | 400, 404 |
 | DELETE | `/api/v1/investors/{id}` | delete investor | 204 | 404, 409 |
-| GET | `/api/v1/portfolios?page=0&size=20` | list portfolios (paginated) | 200 | — |
+| GET | `/api/v1/portfolios?page=0&size=20&investorId=1` | list portfolios (paginated, optional `investorId` filter) | 200 | 404 |
 | GET | `/api/v1/portfolios/{id}` | portfolio by id | 200 | 404 |
-| GET | `/api/v1/portfolios/by-investor/{investorId}` | portfolios of investor | 200 | 404 |
-| POST | `/api/v1/portfolios` | create portfolio | 201 + Location | 400, 409 |
+| POST | `/api/v1/portfolios` | create portfolio | 201 + Location | 400, 404 |
 | PATCH | `/api/v1/portfolios/{id}` | update portfolio | 200 | 400, 404 |
 | DELETE | `/api/v1/portfolios/{id}` | delete portfolio | 204 | 404 |
-| GET | `/api/v1/instruments?page=0&size=20` | list instruments (paginated) | 200 | — |
+| GET | `/api/v1/instruments?page=0&size=20&type=BOND` | list instruments (paginated, optional `type` filter) | 200 | 400 |
 | GET | `/api/v1/instruments/{id}` | instrument by id | 200 | 404 |
-| GET | `/api/v1/instruments/by-type/{type}` | instruments by type | 200 | 400 |
 | POST | `/api/v1/instruments` | create instrument | 201 + Location | 400, 409 |
 | PATCH | `/api/v1/instruments/{id}` | update instrument | 200 | 400, 404, 409 |
 | DELETE | `/api/v1/instruments/{id}` | delete instrument | 204 | 404 |
@@ -118,7 +119,7 @@ Response:
 {"content": [...], "page": 0, "size": 20, "total": 3}
 ```
 
-`size` is capped at 100.
+`size` is capped at 100 (`spring.data.web.pageable.max-page-size`); a negative `page` falls back to 0.
 
 ## 7. Error format
 
@@ -136,7 +137,7 @@ Errors are returned as `ProblemDetail` (RFC 7807), no stack trace:
 
 ## 8. Business rules
 
-- Cannot create a portfolio for a non-existent investor → 409
+- Cannot create a portfolio for a non-existent investor → 404
 - Instrument ticker must be unique (case-insensitive) → 409
 - Cannot delete an investor with existing portfolios → 409
 
@@ -144,7 +145,7 @@ Errors are returned as `ProblemDetail` (RFC 7807), no stack trace:
 
 - `investors(id, full_name)` — `full_name` not null
 - `portfolios(id, investor_id, name, tolerance_band)` — `investor_id` FK → `investors`, `tolerance_band > 0`
-- `instruments(id, ticker, name, type)` — `ticker` unique, `type` in (`STOCK`, `ETF`, `BOND`)
+- `instruments(id, ticker, name, type)` — `ticker` unique, `type` in (`STOCK`, `BOND`)
 - Indexes: `idx_portfolios_investor` (FK), `idx_instruments_type` (search field)
 
 Schema is created **only** by Flyway; `spring.jpa.hibernate.ddl-auto=validate`.
@@ -158,6 +159,8 @@ Schema is created **only** by Flyway; `spring.jpa.hibernate.ddl-auto=validate`.
 - Updates use **dirty checking** (no explicit `save()` required inside a transaction).
 - DTOs are `record`; domain entities are **not** exposed via the API.
 - `spring.jpa.open-in-view=false`.
+- `POST /investors/with-portfolio` writes to two tables in one `@Transactional` method: if either insert fails, both are rolled back.
+- `DataIntegrityViolationException` (e.g. concurrent insert of the same ticker) → 409.
 
 ## 11. Swagger UI
 

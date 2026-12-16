@@ -1,9 +1,8 @@
 package kovalenko.portfoliorebalancer.controller;
 
 import jakarta.validation.Valid;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -17,8 +16,6 @@ import java.net.URI;
 @RequestMapping("/api/v1/investors")
 public class InvestorController {
 
-    private static final int MAX_SIZE = 100;
-
     private final InvestorService investorService;
 
     public InvestorController(InvestorService investorService) {
@@ -27,10 +24,7 @@ public class InvestorController {
 
     @GetMapping
     public PageResponse<InvestorResponse> getAll(
-            @RequestParam(defaultValue = "0")  int page,
-            @RequestParam(defaultValue = "20") int size) {
-        int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
-        Pageable pageable = PageRequest.of(page, safeSize, Sort.by("id"));
+            @PageableDefault(size = 20, sort = "id") Pageable pageable) {
         return investorService.findAll(pageable);
     }
 
@@ -44,6 +38,15 @@ public class InvestorController {
         InvestorResponse created = investorService.create(request);
         URI location = ServletUriComponentsBuilder.fromCurrentRequest()
                 .path("/{id}").buildAndExpand(created.id()).toUri();
+        return ResponseEntity.created(location).body(created);
+    }
+
+    @PostMapping("/with-portfolio")
+    public ResponseEntity<InvestorWithPortfolioResponse> createWithPortfolio(
+            @Valid @RequestBody InvestorWithPortfolioRequest request) {
+        InvestorWithPortfolioResponse created = investorService.createWithPortfolio(request);
+        URI location = ServletUriComponentsBuilder.fromCurrentContextPath()
+                .path("/api/v1/investors/{id}").buildAndExpand(created.investor().id()).toUri();
         return ResponseEntity.created(location).body(created);
     }
 

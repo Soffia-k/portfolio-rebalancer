@@ -4,12 +4,13 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.EntityGraph;
 import kovalenko.portfoliorebalancer.domain.Portfolio;
 
-import java.util.List;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
 public interface PortfolioRepository extends JpaRepository<Portfolio, Long> {
 
     @EntityGraph(attributePaths = "investor")
-    List<Portfolio> findByInvestorId(Long investorId);
+    Page<Portfolio> findByInvestorId(Long investorId, Pageable pageable);
 
     boolean existsByInvestorId(Long investorId);
 }

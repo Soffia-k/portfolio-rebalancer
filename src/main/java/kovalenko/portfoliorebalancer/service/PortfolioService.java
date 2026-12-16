@@ -15,8 +15,6 @@ import kovalenko.portfoliorebalancer.exception.NotFoundException;
 import kovalenko.portfoliorebalancer.repository.InvestorRepository;
 import kovalenko.portfoliorebalancer.repository.PortfolioRepository;
 
-import java.util.List;
-
 @Service
 public class PortfolioService {
 
@@ -36,13 +34,11 @@ public class PortfolioService {
     }
 
     @Transactional(readOnly = true)
-    public List<PortfolioResponse> findByInvestorId(Long investorId) {
+    public PageResponse<PortfolioResponse> findByInvestorId(Long investorId, Pageable pageable) {
         if (!investorRepository.existsById(investorId)) {
             throw new NotFoundException("Investor " + investorId + " not found");
         }
-        return portfolioRepository.findByInvestorId(investorId).stream()
-                .map(this::toResponse)
-                .toList();
+        return PageResponse.from(portfolioRepository.findByInvestorId(investorId, pageable), this::toResponse);
     }
 
     @Transactional(readOnly = true)
@@ -55,8 +51,8 @@ public class PortfolioService {
     @Transactional
     public PortfolioResponse create(PortfolioCreateRequest request) {
         Investor investor = investorRepository.findById(request.investorId())
-                .orElseThrow(() -> new BusinessRuleException(
-                        "Cannot create portfolio for non-existent investor " + request.investorId()));
+                .orElseThrow(() -> new NotFoundException(
+                        "Investor " + request.investorId() + " not found"));
         Portfolio portfolio = new Portfolio(investor, request.name(), request.toleranceBand());
         Portfolio saved = portfolioRepository.save(portfolio);
         return toResponse(saved);

@@ -13,8 +13,6 @@ import kovalenko.portfoliorebalancer.exception.BusinessRuleException;
 import kovalenko.portfoliorebalancer.exception.NotFoundException;
 import kovalenko.portfoliorebalancer.repository.InstrumentRepository;
 
-import java.util.List;
-
 @Service
 public class InstrumentService {
 
@@ -31,10 +29,8 @@ public class InstrumentService {
     }
 
     @Transactional(readOnly = true)
-    public List<InstrumentResponse> findByType(Instrument.Type type) {
-        return instrumentRepository.findByType(type).stream()
-                .map(this::toResponse)
-                .toList();
+    public PageResponse<InstrumentResponse> findByType(Instrument.Type type, Pageable pageable) {
+        return PageResponse.from(instrumentRepository.findByType(type, pageable), this::toResponse);
     }
 
     @Transactional(readOnly = true)

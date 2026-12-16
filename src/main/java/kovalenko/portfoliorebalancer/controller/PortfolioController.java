@@ -1,9 +1,8 @@
 package kovalenko.portfoliorebalancer.controller;
 
 import jakarta.validation.Valid;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -12,13 +11,10 @@ import kovalenko.portfoliorebalancer.dto.*;
 import kovalenko.portfoliorebalancer.service.PortfolioService;
 
 import java.net.URI;
-import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/portfolios")
 public class PortfolioController {
-
-    private static final int MAX_SIZE = 100;
 
     private final PortfolioService portfolioService;
 
@@ -28,21 +24,16 @@ public class PortfolioController {
 
     @GetMapping
     public PageResponse<PortfolioResponse> getAll(
-            @RequestParam(defaultValue = "0")  int page,
-            @RequestParam(defaultValue = "20") int size) {
-        int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
-        Pageable pageable = PageRequest.of(page, safeSize, Sort.by("id"));
-        return portfolioService.findAll(pageable);
+            @RequestParam(required = false) Long investorId,
+            @PageableDefault(size = 20, sort = "id") Pageable pageable) {
+        return investorId == null
+                ? portfolioService.findAll(pageable)
+                : portfolioService.findByInvestorId(investorId, pageable);
     }
 
     @GetMapping("/{id}")
     public PortfolioResponse getById(@PathVariable Long id) {
         return portfolioService.findById(id);
-    }
-
-    @GetMapping("/by-investor/{investorId}")
-    public List<PortfolioResponse> byInvestor(@PathVariable Long investorId) {
-        return portfolioService.findByInvestorId(investorId);
     }
 
     @PostMapping

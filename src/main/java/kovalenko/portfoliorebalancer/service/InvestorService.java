@@ -6,7 +6,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import kovalenko.portfoliorebalancer.domain.Investor;
 import kovalenko.portfoliorebalancer.dto.InvestorCreateRequest;
+import kovalenko.portfoliorebalancer.domain.Portfolio;
 import kovalenko.portfoliorebalancer.dto.InvestorResponse;
+import kovalenko.portfoliorebalancer.dto.InvestorWithPortfolioRequest;
+import kovalenko.portfoliorebalancer.dto.InvestorWithPortfolioResponse;
+import kovalenko.portfoliorebalancer.dto.PortfolioResponse;
 import kovalenko.portfoliorebalancer.dto.InvestorUpdateRequest;
 import kovalenko.portfoliorebalancer.dto.PageResponse;
 import kovalenko.portfoliorebalancer.exception.BusinessRuleException;
@@ -44,6 +48,18 @@ public class InvestorService {
         Investor investor = new Investor(request.fullName());
         Investor saved = investorRepository.save(investor);
         return toResponse(saved);
+    }
+
+    /** Одна транзакция, две таблицы: при ошибке на любом шаге откатываются и инвестор, и портфель. */
+    @Transactional
+    public InvestorWithPortfolioResponse createWithPortfolio(InvestorWithPortfolioRequest request) {
+        Investor investor = investorRepository.save(new Investor(request.fullName()));
+        Portfolio portfolio = portfolioRepository.save(
+                new Portfolio(investor, request.portfolioName(), request.toleranceBand()));
+        return new InvestorWithPortfolioResponse(
+                toResponse(investor),
+                new PortfolioResponse(portfolio.getId(), investor.getId(),
+                        portfolio.getName(), portfolio.getToleranceBand()));
     }
 
     @Transactional

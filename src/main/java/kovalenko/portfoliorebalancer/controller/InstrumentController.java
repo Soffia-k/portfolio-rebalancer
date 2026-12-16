@@ -1,9 +1,8 @@
 package kovalenko.portfoliorebalancer.controller;
 
 import jakarta.validation.Valid;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.domain.Sort;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -13,13 +12,10 @@ import kovalenko.portfoliorebalancer.dto.*;
 import kovalenko.portfoliorebalancer.service.InstrumentService;
 
 import java.net.URI;
-import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/instruments")
 public class InstrumentController {
-
-    private static final int MAX_SIZE = 100;
 
     private final InstrumentService instrumentService;
 
@@ -29,21 +25,16 @@ public class InstrumentController {
 
     @GetMapping
     public PageResponse<InstrumentResponse> getAll(
-            @RequestParam(defaultValue = "0")  int page,
-            @RequestParam(defaultValue = "20") int size) {
-        int safeSize = Math.min(Math.max(size, 1), MAX_SIZE);
-        Pageable pageable = PageRequest.of(page, safeSize, Sort.by("id"));
-        return instrumentService.findAll(pageable);
+            @RequestParam(required = false) Instrument.Type type,
+            @PageableDefault(size = 20, sort = "id") Pageable pageable) {
+        return type == null
+                ? instrumentService.findAll(pageable)
+                : instrumentService.findByType(type, pageable);
     }
 
     @GetMapping("/{id}")
     public InstrumentResponse getById(@PathVariable Long id) {
         return instrumentService.findById(id);
-    }
-
-    @GetMapping("/by-type/{type}")
-    public List<InstrumentResponse> byType(@PathVariable Instrument.Type type) {
-        return instrumentService.findByType(type);
     }
 
     @PostMapping
