@@ -1,0 +1,5 @@
+# Адрес и учётные данные БД подставляет Testcontainers (@ServiceConnection).
+logging:
+  level:
+    root: WARN
+    kovalenko.portfoliorebalancer: INFO

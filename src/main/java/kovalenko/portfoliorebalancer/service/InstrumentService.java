@@ -1,5 +1,7 @@
 package kovalenko.portfoliorebalancer.service;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -8,6 +10,7 @@ import kovalenko.portfoliorebalancer.domain.Instrument;
 import kovalenko.portfoliorebalancer.dto.InstrumentCreateRequest;
 import kovalenko.portfoliorebalancer.dto.InstrumentResponse;
 import kovalenko.portfoliorebalancer.dto.InstrumentUpdateRequest;
+import kovalenko.portfoliorebalancer.config.PaginationPolicy;
 import kovalenko.portfoliorebalancer.dto.PageResponse;
 import kovalenko.portfoliorebalancer.exception.BusinessRuleException;
 import kovalenko.portfoliorebalancer.exception.NotFoundException;
@@ -16,21 +19,26 @@ import kovalenko.portfoliorebalancer.repository.InstrumentRepository;
 @Service
 public class InstrumentService {
 
-    private final InstrumentRepository instrumentRepository;
+    private static final Logger log = LoggerFactory.getLogger(InstrumentService.class);
 
-    public InstrumentService(InstrumentRepository instrumentRepository) {
+    private final InstrumentRepository instrumentRepository;
+    private final PaginationPolicy paginationPolicy;
+
+    public InstrumentService(InstrumentRepository instrumentRepository,
+                             PaginationPolicy paginationPolicy) {
         this.instrumentRepository = instrumentRepository;
+        this.paginationPolicy = paginationPolicy;
     }
 
     @Transactional(readOnly = true)
     public PageResponse<InstrumentResponse> findAll(Pageable pageable) {
-        Page<Instrument> page = instrumentRepository.findAll(pageable);
+        Page<Instrument> page = instrumentRepository.findAll(paginationPolicy.apply(pageable));
         return PageResponse.from(page, this::toResponse);
     }
 
     @Transactional(readOnly = true)
     public PageResponse<InstrumentResponse> findByType(Instrument.Type type, Pageable pageable) {
-        return PageResponse.from(instrumentRepository.findByType(type, pageable), this::toResponse);
+        return PageResponse.from(instrumentRepository.findByType(type, paginationPolicy.apply(pageable)), this::toResponse);
     }
 
     @Transactional(readOnly = true)
@@ -47,6 +55,7 @@ public class InstrumentService {
         }
         Instrument instrument = new Instrument(request.ticker(), request.name(), request.type());
         Instrument saved = instrumentRepository.save(instrument);
+        log.info("Instrument {} ({}) created", saved.getId(), saved.getTicker());
         return toResponse(saved);
     }
 
@@ -73,6 +82,7 @@ public class InstrumentService {
             throw new NotFoundException("Instrument " + id + " not found");
         }
         instrumentRepository.deleteById(id);
+        log.info("Instrument {} deleted", id);
     }
 
     private InstrumentResponse toResponse(Instrument instrument) {

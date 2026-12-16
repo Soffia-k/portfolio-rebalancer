@@ -2,7 +2,6 @@ package kovalenko.portfoliorebalancer.controller;
 
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -25,7 +24,7 @@ public class PortfolioController {
     @GetMapping
     public PageResponse<PortfolioResponse> getAll(
             @RequestParam(required = false) Long investorId,
-            @PageableDefault(size = 20, sort = "id") Pageable pageable) {
+            Pageable pageable) {
         return investorId == null
                 ? portfolioService.findAll(pageable)
                 : portfolioService.findByInvestorId(investorId, pageable);

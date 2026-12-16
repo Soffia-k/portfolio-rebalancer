@@ -1,5 +1,7 @@
 package kovalenko.portfoliorebalancer.service;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -12,6 +14,7 @@ import kovalenko.portfoliorebalancer.dto.InvestorWithPortfolioRequest;
 import kovalenko.portfoliorebalancer.dto.InvestorWithPortfolioResponse;
 import kovalenko.portfoliorebalancer.dto.PortfolioResponse;
 import kovalenko.portfoliorebalancer.dto.InvestorUpdateRequest;
+import kovalenko.portfoliorebalancer.config.PaginationPolicy;
 import kovalenko.portfoliorebalancer.dto.PageResponse;
 import kovalenko.portfoliorebalancer.exception.BusinessRuleException;
 import kovalenko.portfoliorebalancer.exception.NotFoundException;
@@ -22,17 +25,22 @@ import kovalenko.portfoliorebalancer.repository.PortfolioRepository;
 public class InvestorService {
 
     private final InvestorRepository investorRepository;
+    private static final Logger log = LoggerFactory.getLogger(InvestorService.class);
+
     private final PortfolioRepository portfolioRepository;
+    private final PaginationPolicy paginationPolicy;
 
     public InvestorService(InvestorRepository investorRepository,
-                           PortfolioRepository portfolioRepository) {
+                           PortfolioRepository portfolioRepository,
+                           PaginationPolicy paginationPolicy) {
         this.investorRepository = investorRepository;
         this.portfolioRepository = portfolioRepository;
+        this.paginationPolicy = paginationPolicy;
     }
 
     @Transactional(readOnly = true)
     public PageResponse<InvestorResponse> findAll(Pageable pageable) {
-        Page<Investor> page = investorRepository.findAll(pageable);
+        Page<Investor> page = investorRepository.findAll(paginationPolicy.apply(pageable));
         return PageResponse.from(page, this::toResponse);
     }
 
@@ -47,6 +55,7 @@ public class InvestorService {
     public InvestorResponse create(InvestorCreateRequest request) {
         Investor investor = new Investor(request.fullName());
         Investor saved = investorRepository.save(investor);
+        log.info("Investor {} created", saved.getId());
         return toResponse(saved);
     }
 
@@ -56,6 +65,7 @@ public class InvestorService {
         Investor investor = investorRepository.save(new Investor(request.fullName()));
         Portfolio portfolio = portfolioRepository.save(
                 new Portfolio(investor, request.portfolioName(), request.toleranceBand()));
+        log.info("Investor {} created with portfolio {}", investor.getId(), portfolio.getId());
         return new InvestorWithPortfolioResponse(
                 toResponse(investor),
                 new PortfolioResponse(portfolio.getId(), investor.getId(),
@@ -84,6 +94,7 @@ public class InvestorService {
                     "Cannot delete investor " + id + " because they have existing portfolios");
         }
         investorRepository.deleteById(id);
+        log.info("Investor {} deleted", id);
     }
 
     private InvestorResponse toResponse(Investor investor) {

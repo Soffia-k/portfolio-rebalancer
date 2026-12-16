@@ -19,9 +19,11 @@ notification to the investor.
 - Java 21
 - Spring Boot 4.x
 - Gradle
-- Spring Web, Validation, Spring Data JPA, Flyway
+- Spring Web, Validation, Spring Data JPA, Flyway, Actuator
 - PostgreSQL 17 (via Docker Compose)
 - springdoc-openapi (Swagger UI)
+- JUnit 5, Mockito, Testcontainers
+- Docker, Docker Compose
 
 ---
 
@@ -59,16 +61,32 @@ notification to the investor.
 
 ## 4. Starting the application
 
+### 4.1 Everything in Docker (one command)
+
+Requires only Docker:
+
 ```bash
-docker compose up -d
-docker compose ps
+docker compose up --build
 ```
 
-PostgreSQL 17 on localhost:5432, database app, user app,
-password app (override with DB_PASSWORD env var).
+Builds the app image (two-stage Dockerfile: JDK build → JRE run), starts PostgreSQL 17,
+waits for its healthcheck, then starts the app with the `prod` profile.
+
+- Swagger UI: http://localhost:8080/swagger-ui.html
+- Health: http://localhost:8080/actuator/health
+
+Database password: `DB_PASSWORD` env var (default `app`).
 
 ```bash
-./gradlew bootRun
+docker compose down          # keep data
+docker compose down -v       # drop data (re-run migrations on next start)
+```
+
+### 4.2 Local development (app from Gradle, DB in Docker)
+
+```bash
+docker compose up -d postgres
+./gradlew bootRun            # profile dev is the default
 ```
 
 Flyway applies migrations from src/main/resources/db/migration/ on startup:
@@ -79,10 +97,46 @@ V2__seed.sql — test data
 
 V3__fix_seed_typos.sql — fix typos in seed portfolio names
 
-```bash
-docker compose down          # keep data
-docker compose down -v       # drop data (re-run migrations on next start)
+## 4a. Profiles and configuration
+
+| Profile | File | Purpose |
+|---|---|---|
+| (common) | `application.yml` | settings shared by all profiles |
+| `dev` (default) | `application-dev.yml` | localhost DB, SQL logging |
+| `test` | `src/test/resources/application-test.yml` | tests (DB from Testcontainers) |
+| `prod` | `application-prod.yml` | everything from environment variables |
+
+Profile is chosen with `SPRING_PROFILES_ACTIVE` (e.g. `prod`). In `prod` the DB is configured only via
+`SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` (no defaults).
+
+Custom settings (`@ConfigurationProperties`, class `PaginationProperties`):
+
+```yaml
+app:
+  pagination:
+    default-size: 20
+    max-size: 100
 ```
+
+## 4b. Actuator
+
+Exposed endpoints: `health` (includes DB check), `info`, `metrics`; all others are closed.
+
+```bash
+curl http://localhost:8080/actuator/health   # {"status":"UP"}
+```
+
+If the database is stopped, status becomes `DOWN`.
+
+## 4c. Tests
+
+```bash
+./gradlew build
+```
+
+- Unit tests of services (JUnit 5 + Mockito): `src/test/.../service/*ServiceTest`.
+- Integration tests (`*IT`) run the real app against real PostgreSQL via Testcontainers — **Docker must be running**.
+- CI: GitHub Actions (`.github/workflows/ci.yml`) runs `./gradlew build` on every push.
 
 ## 5. Endpoints
 
@@ -119,7 +173,7 @@ Response:
 {"content": [...], "page": 0, "size": 20, "total": 3}
 ```
 
-`size` is capped at 100 (`spring.data.web.pageable.max-page-size`); a negative `page` falls back to 0.
+`size` is capped by `app.pagination.max-size` (100), default is `app.pagination.default-size` (20); a negative `page` falls back to 0.
 
 ## 7. Error format
 

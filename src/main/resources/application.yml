@@ -1,0 +1,41 @@
+spring:
+  application:
+    name: portfoliorebalancer
+  profiles:
+    default: dev
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    open-in-view: false
+  mvc:
+    problemdetails:
+      enabled: true
+  data:
+    web:
+      pageable:
+        default-page-size: ${app.pagination.default-size}
+        max-page-size: ${app.pagination.max-size}
+
+server:
+  port: 8080
+
+app:
+  pagination:
+    default-size: 20
+    max-size: 100
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  endpoint:
+    health:
+      show-details: when-authorized
+  info:
+    env:
+      enabled: true
+
+info:
+  app:
+    name: Portfolio Rebalancer
