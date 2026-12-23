@@ -15,6 +15,14 @@ spring:
       pageable:
         default-page-size: ${app.pagination.default-size}
         max-page-size: ${app.pagination.max-size}
+    redis:
+      port: 6379
+      repositories:
+        enabled: false
+  cache:
+    type: redis
+    redis:
+      time-to-live: 10m
 
 server:
   port: 8080
@@ -23,6 +31,9 @@ app:
   pagination:
     default-size: 20
     max-size: 100
+  jwt:
+    secret: ${JWT_SECRET}
+    ttl: 1h
 
 management:
   endpoints:

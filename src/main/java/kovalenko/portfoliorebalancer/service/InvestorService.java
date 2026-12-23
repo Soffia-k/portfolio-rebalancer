@@ -6,6 +6,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import kovalenko.portfoliorebalancer.domain.AppUser;
 import kovalenko.portfoliorebalancer.domain.Investor;
 import kovalenko.portfoliorebalancer.dto.InvestorCreateRequest;
 import kovalenko.portfoliorebalancer.domain.Portfolio;
@@ -18,6 +19,7 @@ import kovalenko.portfoliorebalancer.config.PaginationPolicy;
 import kovalenko.portfoliorebalancer.dto.PageResponse;
 import kovalenko.portfoliorebalancer.exception.BusinessRuleException;
 import kovalenko.portfoliorebalancer.exception.NotFoundException;
+import kovalenko.portfoliorebalancer.repository.AppUserRepository;
 import kovalenko.portfoliorebalancer.repository.InvestorRepository;
 import kovalenko.portfoliorebalancer.repository.PortfolioRepository;
 
@@ -28,41 +30,47 @@ public class InvestorService {
     private static final Logger log = LoggerFactory.getLogger(InvestorService.class);
 
     private final PortfolioRepository portfolioRepository;
+    private final AppUserRepository userRepository;
     private final PaginationPolicy paginationPolicy;
 
     public InvestorService(InvestorRepository investorRepository,
                            PortfolioRepository portfolioRepository,
+                           AppUserRepository userRepository,
                            PaginationPolicy paginationPolicy) {
         this.investorRepository = investorRepository;
         this.portfolioRepository = portfolioRepository;
+        this.userRepository = userRepository;
         this.paginationPolicy = paginationPolicy;
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<InvestorResponse> findAll(Pageable pageable) {
-        Page<Investor> page = investorRepository.findAll(paginationPolicy.apply(pageable));
+    public PageResponse<InvestorResponse> findAll(Pageable pageable, CurrentUser user) {
+        Pageable limited = paginationPolicy.apply(pageable);
+        Page<Investor> page = user.admin()
+                ? investorRepository.findAll(limited)
+                : investorRepository.findByOwnerEmail(user.email(), limited);
         return PageResponse.from(page, this::toResponse);
     }
 
     @Transactional(readOnly = true)
-    public InvestorResponse findById(Long id) {
+    public InvestorResponse findById(Long id, CurrentUser user) {
         Investor investor = investorRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException("Investor " + id + " not found"));
+        user.requireAccessTo(investor);
         return toResponse(investor);
     }
 
     @Transactional
-    public InvestorResponse create(InvestorCreateRequest request) {
-        Investor investor = new Investor(request.fullName());
+    public InvestorResponse create(InvestorCreateRequest request, CurrentUser user) {
+        Investor investor = new Investor(request.fullName(), findOwner(user));
         Investor saved = investorRepository.save(investor);
         log.info("Investor {} created", saved.getId());
         return toResponse(saved);
     }
 
-    /** Одна транзакция, две таблицы: при ошибке на любом шаге откатываются и инвестор, и портфель. */
     @Transactional
-    public InvestorWithPortfolioResponse createWithPortfolio(InvestorWithPortfolioRequest request) {
-        Investor investor = investorRepository.save(new Investor(request.fullName()));
+    public InvestorWithPortfolioResponse createWithPortfolio(InvestorWithPortfolioRequest request, CurrentUser user) {
+        Investor investor = investorRepository.save(new Investor(request.fullName(), findOwner(user)));
         Portfolio portfolio = portfolioRepository.save(
                 new Portfolio(investor, request.portfolioName(), request.toleranceBand()));
         log.info("Investor {} created with portfolio {}", investor.getId(), portfolio.getId());
@@ -73,14 +81,14 @@ public class InvestorService {
     }
 
     @Transactional
-    public InvestorResponse update(Long id, InvestorUpdateRequest request) {
+    public InvestorResponse update(Long id, InvestorUpdateRequest request, CurrentUser user) {
         Investor existing = investorRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException("Investor " + id + " not found"));
+        user.requireAccessTo(existing);
 
         if (request.fullName() != null) {
             existing.setFullName(request.fullName());
         }
-        // dirty checking: Hibernate сам сделает UPDATE при commit
         return toResponse(existing);
     }
 
@@ -95,6 +103,11 @@ public class InvestorService {
         }
         investorRepository.deleteById(id);
         log.info("Investor {} deleted", id);
+    }
+
+    private AppUser findOwner(CurrentUser user) {
+        return userRepository.findByEmail(user.email())
+                .orElseThrow(() -> new NotFoundException("User " + user.email() + " not found"));
     }
 
     private InvestorResponse toResponse(Investor investor) {

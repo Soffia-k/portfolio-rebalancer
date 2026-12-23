@@ -36,31 +36,43 @@ public class PortfolioService {
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<PortfolioResponse> findAll(Pageable pageable) {
+    public PageResponse<PortfolioResponse> findAll(Pageable pageable, CurrentUser user) {
+        if (!user.admin()) {
+            return findByOwner(user.email(), pageable);
+        }
         Page<Portfolio> page = portfolioRepository.findAll(paginationPolicy.apply(pageable));
         return PageResponse.from(page, this::toResponse);
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<PortfolioResponse> findByInvestorId(Long investorId, Pageable pageable) {
-        if (!investorRepository.existsById(investorId)) {
-            throw new NotFoundException("Investor " + investorId + " not found");
-        }
+    public PageResponse<PortfolioResponse> findByOwner(String email, Pageable pageable) {
+        return PageResponse.from(
+                portfolioRepository.findByInvestorOwnerEmail(email, paginationPolicy.apply(pageable)),
+                this::toResponse);
+    }
+
+    @Transactional(readOnly = true)
+    public PageResponse<PortfolioResponse> findByInvestorId(Long investorId, Pageable pageable, CurrentUser user) {
+        Investor investor = investorRepository.findById(investorId)
+                .orElseThrow(() -> new NotFoundException("Investor " + investorId + " not found"));
+        user.requireAccessTo(investor);
         return PageResponse.from(portfolioRepository.findByInvestorId(investorId, paginationPolicy.apply(pageable)), this::toResponse);
     }
 
     @Transactional(readOnly = true)
-    public PortfolioResponse findById(Long id) {
+    public PortfolioResponse findById(Long id, CurrentUser user) {
         Portfolio portfolio = portfolioRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException("Portfolio " + id + " not found"));
+        user.requireAccessTo(portfolio.getInvestor());
         return toResponse(portfolio);
     }
 
     @Transactional
-    public PortfolioResponse create(PortfolioCreateRequest request) {
+    public PortfolioResponse create(PortfolioCreateRequest request, CurrentUser user) {
         Investor investor = investorRepository.findById(request.investorId())
                 .orElseThrow(() -> new NotFoundException(
                         "Investor " + request.investorId() + " not found"));
+        user.requireAccessTo(investor);
         Portfolio portfolio = new Portfolio(investor, request.name(), request.toleranceBand());
         Portfolio saved = portfolioRepository.save(portfolio);
         log.info("Portfolio {} created for investor {}", saved.getId(), request.investorId());
@@ -68,9 +80,10 @@ public class PortfolioService {
     }
 
     @Transactional
-    public PortfolioResponse update(Long id, PortfolioUpdateRequest request) {
+    public PortfolioResponse update(Long id, PortfolioUpdateRequest request, CurrentUser user) {
         Portfolio existing = portfolioRepository.findById(id)
                 .orElseThrow(() -> new NotFoundException("Portfolio " + id + " not found"));
+        user.requireAccessTo(existing.getInvestor());
 
         if (request.name() != null) {
             existing.setName(request.name());

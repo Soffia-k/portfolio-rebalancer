@@ -1,11 +1,11 @@
 package kovalenko.portfoliorebalancer.config;
 
+import kovalenko.portfoliorebalancer.exception.InvalidSortException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Component;
 
-/** Применяет настройки app.pagination: ограничивает размер страницы и задаёт сортировку по умолчанию. */
 @Component
 public class PaginationPolicy {
 
@@ -18,6 +18,12 @@ public class PaginationPolicy {
     public Pageable apply(Pageable pageable) {
         if (pageable.isUnpaged()) {
             return PageRequest.of(0, properties.defaultSize(), Sort.by("id"));
+        }
+        for (Sort.Order order : pageable.getSort()) {
+            if (!order.getProperty().matches("\\w+")) {
+                throw new InvalidSortException(
+                        "Invalid sort field: " + order.getProperty() + ". Expected format: name,desc");
+            }
         }
         int size = Math.min(pageable.getPageSize(), properties.maxSize());
         Sort sort = pageable.getSort().isSorted() ? pageable.getSort() : Sort.by("id");

@@ -12,5 +12,8 @@ public interface PortfolioRepository extends JpaRepository<Portfolio, Long> {
     @EntityGraph(attributePaths = "investor")
     Page<Portfolio> findByInvestorId(Long investorId, Pageable pageable);
 
+    @EntityGraph(attributePaths = "investor")
+    Page<Portfolio> findByInvestorOwnerEmail(String email, Pageable pageable);
+
     boolean existsByInvestorId(Long investorId);
 }

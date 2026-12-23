@@ -2,6 +2,8 @@ package kovalenko.portfoliorebalancer.service;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -10,6 +12,7 @@ import kovalenko.portfoliorebalancer.domain.Instrument;
 import kovalenko.portfoliorebalancer.dto.InstrumentCreateRequest;
 import kovalenko.portfoliorebalancer.dto.InstrumentResponse;
 import kovalenko.portfoliorebalancer.dto.InstrumentUpdateRequest;
+import kovalenko.portfoliorebalancer.config.CacheConfig;
 import kovalenko.portfoliorebalancer.config.PaginationPolicy;
 import kovalenko.portfoliorebalancer.dto.PageResponse;
 import kovalenko.portfoliorebalancer.exception.BusinessRuleException;
@@ -41,6 +44,7 @@ public class InstrumentService {
         return PageResponse.from(instrumentRepository.findByType(type, paginationPolicy.apply(pageable)), this::toResponse);
     }
 
+    @Cacheable(cacheNames = CacheConfig.INSTRUMENTS, key = "#id")
     @Transactional(readOnly = true)
     public InstrumentResponse findById(Long id) {
         Instrument instrument = instrumentRepository.findById(id)
@@ -59,6 +63,7 @@ public class InstrumentService {
         return toResponse(saved);
     }
 
+    @CacheEvict(cacheNames = CacheConfig.INSTRUMENTS, key = "#id")
     @Transactional
     public InstrumentResponse update(Long id, InstrumentUpdateRequest request) {
         Instrument existing = instrumentRepository.findById(id)
@@ -76,6 +81,7 @@ public class InstrumentService {
         return toResponse(existing);
     }
 
+    @CacheEvict(cacheNames = CacheConfig.INSTRUMENTS, key = "#id")
     @Transactional
     public void delete(Long id) {
         if (!instrumentRepository.existsById(id)) {

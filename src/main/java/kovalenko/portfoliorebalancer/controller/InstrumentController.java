@@ -1,6 +1,7 @@
 package kovalenko.portfoliorebalancer.controller;
 
 import jakarta.validation.Valid;
+import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -25,7 +26,7 @@ public class InstrumentController {
     @GetMapping
     public PageResponse<InstrumentResponse> getAll(
             @RequestParam(required = false) Instrument.Type type,
-            Pageable pageable) {
+            @ParameterObject Pageable pageable) {
         return type == null
                 ? instrumentService.findAll(pageable)
                 : instrumentService.findByType(type, pageable);

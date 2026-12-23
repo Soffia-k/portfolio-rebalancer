@@ -36,6 +36,9 @@ out/
 ### VS Code ###
 .vscode/
 
+# Секреты (JWT_SECRET, DB_PASSWORD)
+.env
+
 # Логи и временные файлы
 *.log
 *.tmp
