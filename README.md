@@ -25,7 +25,7 @@ notification to the investor.
 - PostgreSQL 17, Redis 7 (via Docker Compose)
 - springdoc-openapi (Swagger UI)
 - JUnit 5, Mockito, Testcontainers
-- Docker, Docker Compose
+- Nginx (load balancer), Docker, Docker Compose
 
 ---
 
@@ -85,10 +85,21 @@ docker compose up --build
 ```
 
 Builds the app image (two-stage Dockerfile: JDK build → JRE run), starts PostgreSQL 17, Redis 7 and Kafka 4,
-waits for their healthchecks, then starts the app with the `prod` profile.
+waits for their healthchecks, then starts three copies of the app with the `prod` profile and Nginx in front of them.
 
-- Swagger UI: http://localhost:8080/swagger-ui.html
-- Health: http://localhost:8080/actuator/health
+Add the domain to the hosts file once (Windows: `C:\Windows\System32\drivers\etc\hosts`, open the editor as administrator;
+Linux / macOS: `/etc/hosts`):
+
+```
+127.0.0.1 portfolio.local
+```
+
+- Swagger UI: http://portfolio.local/swagger-ui.html
+- Health: http://portfolio.local/actuator/health
+
+The copies need some time to start; until then Nginx answers 502.
+Port 80 is the only one open to the outside. Ports 5432, 6379 and 9092 are bound to `127.0.0.1` for running the app from an IDE.
+The examples below use `localhost:8080` (app started from Gradle); with everything in Docker use `portfolio.local` instead.
 
 Without `JWT_SECRET` (or if it is shorter than 32 characters) the app refuses to start.
 
@@ -258,6 +269,98 @@ docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-se
 
 The fix is the Transactional Outbox pattern (not implemented here): the event is written to an `outbox` table in the same
 transaction as the portfolio, and a scheduled job sends the unsent rows to Kafka and marks them as sent.
+
+## 4g. Nginx and load balancing
+
+```
+Browser / curl ── 1. IP of portfolio.local? ──► hosts file (127.0.0.1)
+      │
+      │ 2. HTTP :80
+      ▼
+    Nginx  (least_conn, X-Forwarded-*)
+      │ 3. picks a copy
+      ├──────────────┬──────────────┐
+      ▼              ▼              ▼
+  app1:8080      app2:8080      app3:8080      no state in memory
+      └──────────────┼──────────────┘
+                     │ 4. shared data and events
+      ┌──────────────┼──────────────┐
+      ▼              ▼              ▼
+ PostgreSQL        Redis          Kafka
+```
+
+- **Copies keep no state**: the user is in the JWT, data in PostgreSQL, cache in Redis, events in Kafka.
+  All copies share one `JWT_SECRET`, so a token issued by one copy is accepted by the others.
+- **Algorithm: `least_conn`.** The request goes to the copy with the fewest active connections. Requests differ in cost
+  (login with BCrypt is slow, a cached instrument is fast), so this is fairer than plain round robin.
+  When the numbers are equal, copies are used in turn.
+- **Failures.** After 3 errors a copy is skipped for 10 seconds (`max_fails`, `fail_timeout`); the failed request goes to the next copy
+  (`proxy_next_upstream`). `POST` is not repeated if it was already sent: the first copy may have saved the data,
+  and a repeat would create a duplicate.
+- **`forward-headers-strategy: framework`** makes Spring read `X-Forwarded-*`, so `Location` in a 201 response contains
+  `portfolio.local`, not the internal address.
+- **Flyway** is started by all three copies at once; it takes a lock in PostgreSQL, so only one copy applies the migrations.
+
+### Checks
+
+Git Bash / Linux / macOS:
+
+```bash
+# 1. which copies answer
+for i in $(seq 1 9); do
+  curl -s -o /dev/null -D - http://portfolio.local/api/v1/instruments | grep -i x-upstream
+done
+
+# 2. one copy is down: all answers are 200, only two addresses are left
+docker compose stop app2
+for i in $(seq 1 9); do
+  curl -s -o /dev/null -w "%{http_code}\n" -D - http://portfolio.local/api/v1/instruments | grep -iE "x-upstream|^200"
+done
+docker compose start app2
+
+# 3. one token is accepted by all copies
+curl -s -X POST http://portfolio.local/api/v1/auth/register -H 'Content-Type: application/json' -d '{"email":"lab7@example.com","password":"secret123"}'
+TOKEN=$(curl -s -X POST http://portfolio.local/api/v1/auth/login -H 'Content-Type: application/json' \
+  -d '{"email":"lab7@example.com","password":"secret123"}' | sed 's/.*"accessToken":"\([^"]*\)".*/\1/')
+for i in $(seq 1 9); do
+  curl -s -o /dev/null -D - -H "Authorization: Bearer $TOKEN" http://portfolio.local/api/v1/me/portfolios | grep -iE "^HTTP|x-upstream"
+done
+
+# 4. Location contains the domain
+curl -s -o /dev/null -D - -X POST http://portfolio.local/api/v1/investors -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"fullName":"Ann Lee"}' | grep -i location
+
+# 5. how the copies share Kafka partitions
+MSYS_NO_PATHCONV=1 docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 --describe --group notifications
+```
+
+| Check | Expected | Actual |
+|---|---|---|
+| 1. Balancing | three different addresses in `X-Upstream` | TODO |
+| 2. `app2` stopped | nine 200 answers, two addresses | TODO |
+| 3. One token | 200 from all three addresses | TODO |
+| 4. `Location` | `http://portfolio.local/api/v1/investors/{id}` | TODO |
+| 5. Consumer group | three `CONSUMER-ID`, one partition each | TODO |
+
+The topic has 3 partitions and the group `notifications` has 3 consumers (one per copy), so each copy reads one partition.
+If a copy stops, Kafka gives its partition to one of the remaining copies. A fourth copy would get no partition.
+
+### DNS of a real domain: `itmo.ru`
+
+Answers of Google Public DNS (`https://dns.google/resolve?name=itmo.ru&type=...`), October 2026:
+
+| Record | Value | TTL, s | Meaning |
+|---|---|---|---|
+| `A itmo.ru` | `51.250.120.146` | 3286 | IPv4 address of the site; the number is what is left of the TTL in the resolver's cache |
+| `NS itmo.ru` | `ns`, `ns2`, `ns3`, `ns5` `.itmo.ru` | 7200 | servers that store the records of this domain |
+| `MX itmo.ru` | `10 emx.mail.ru` | 7200 | server that accepts mail for `@itmo.ru`; 10 is the priority (lower goes first) |
+| `A www.itmo.ru` | `51.250.116.144` | 7200 | `www` has its own `A` record, so there is no `CNAME` (alias to another name) |
+
+TTL is how long a resolver may keep the answer in its cache. Repeat: `nslookup -type=A itmo.ru` (also `NS`, `MX`).
+
+**Why `curl http://portfolio.local` works and `nslookup portfolio.local` does not.** `curl` asks the operating system for the address,
+and the system looks into the hosts file first. `nslookup` skips the hosts file and asks a DNS server directly,
+and no DNS server knows the name `portfolio.local`.
 
 ## 5. Endpoints
 
