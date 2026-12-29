@@ -17,7 +17,6 @@ public class CacheConfig {
     @Bean
     RedisCacheManagerBuilderCustomizer jsonInstrumentCache() {
         return builder -> builder
-                .transactionAware()
                 .withCacheConfiguration(INSTRUMENTS, builder.cacheDefaults().serializeValuesWith(
                         SerializationPair.fromSerializer(
                                 new JacksonJsonRedisSerializer<>(InstrumentResponse.class))));
