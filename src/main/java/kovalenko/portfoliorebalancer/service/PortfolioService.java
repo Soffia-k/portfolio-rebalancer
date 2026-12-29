@@ -2,6 +2,7 @@ package kovalenko.portfoliorebalancer.service;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -13,7 +14,7 @@ import kovalenko.portfoliorebalancer.dto.PageResponse;
 import kovalenko.portfoliorebalancer.dto.PortfolioCreateRequest;
 import kovalenko.portfoliorebalancer.dto.PortfolioResponse;
 import kovalenko.portfoliorebalancer.dto.PortfolioUpdateRequest;
-import kovalenko.portfoliorebalancer.exception.BusinessRuleException;
+import kovalenko.portfoliorebalancer.events.PortfolioCreated;
 import kovalenko.portfoliorebalancer.exception.NotFoundException;
 import kovalenko.portfoliorebalancer.repository.InvestorRepository;
 import kovalenko.portfoliorebalancer.repository.PortfolioRepository;
@@ -26,13 +27,16 @@ public class PortfolioService {
 
     private final InvestorRepository investorRepository;
     private final PaginationPolicy paginationPolicy;
+    private final ApplicationEventPublisher events;
 
     public PortfolioService(PortfolioRepository portfolioRepository,
                             InvestorRepository investorRepository,
-                            PaginationPolicy paginationPolicy) {
+                            PaginationPolicy paginationPolicy,
+                            ApplicationEventPublisher events) {
         this.portfolioRepository = portfolioRepository;
         this.investorRepository = investorRepository;
         this.paginationPolicy = paginationPolicy;
+        this.events = events;
     }
 
     @Transactional(readOnly = true)
@@ -76,6 +80,7 @@ public class PortfolioService {
         Portfolio portfolio = new Portfolio(investor, request.name(), request.toleranceBand());
         Portfolio saved = portfolioRepository.save(portfolio);
         log.info("Portfolio {} created for investor {}", saved.getId(), request.investorId());
+        events.publishEvent(PortfolioCreated.of(saved.getId(), investor.getId(), saved.getName(), user.email()));
         return toResponse(saved);
     }
 

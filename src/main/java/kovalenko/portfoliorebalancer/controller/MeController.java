@@ -1,7 +1,9 @@
 package kovalenko.portfoliorebalancer.controller;
 
+import kovalenko.portfoliorebalancer.dto.NotificationResponse;
 import kovalenko.portfoliorebalancer.dto.PageResponse;
 import kovalenko.portfoliorebalancer.dto.PortfolioResponse;
+import kovalenko.portfoliorebalancer.service.NotificationService;
 import kovalenko.portfoliorebalancer.service.PortfolioService;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.data.domain.Pageable;
@@ -16,14 +18,22 @@ import org.springframework.web.bind.annotation.RestController;
 public class MeController {
 
     private final PortfolioService portfolioService;
+    private final NotificationService notificationService;
 
-    public MeController(PortfolioService portfolioService) {
+    public MeController(PortfolioService portfolioService, NotificationService notificationService) {
         this.portfolioService = portfolioService;
+        this.notificationService = notificationService;
     }
 
     @GetMapping("/portfolios")
     public PageResponse<PortfolioResponse> myPortfolios(@AuthenticationPrincipal Jwt jwt,
                                                         @ParameterObject Pageable pageable) {
         return portfolioService.findByOwner(jwt.getSubject(), pageable);
+    }
+
+    @GetMapping("/notifications")
+    public PageResponse<NotificationResponse> myNotifications(@AuthenticationPrincipal Jwt jwt,
+                                                              @ParameterObject Pageable pageable) {
+        return notificationService.findByRecipient(jwt.getSubject(), pageable);
     }
 }

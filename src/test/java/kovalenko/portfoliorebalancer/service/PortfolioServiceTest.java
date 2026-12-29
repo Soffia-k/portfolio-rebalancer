@@ -8,6 +8,7 @@ import kovalenko.portfoliorebalancer.domain.Portfolio;
 import kovalenko.portfoliorebalancer.dto.PortfolioCreateRequest;
 import kovalenko.portfoliorebalancer.dto.PortfolioResponse;
 import kovalenko.portfoliorebalancer.dto.PortfolioUpdateRequest;
+import kovalenko.portfoliorebalancer.events.PortfolioCreated;
 import kovalenko.portfoliorebalancer.exception.NotFoundException;
 import kovalenko.portfoliorebalancer.repository.InvestorRepository;
 import kovalenko.portfoliorebalancer.repository.PortfolioRepository;
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.security.access.AccessDeniedException;
 
@@ -36,13 +38,14 @@ class PortfolioServiceTest {
 
     @Mock PortfolioRepository portfolios;
     @Mock InvestorRepository investors;
+    @Mock ApplicationEventPublisher events;
 
     PortfolioService service;
 
     @BeforeEach
     void setUp() {
         service = new PortfolioService(portfolios, investors,
-                new PaginationPolicy(new PaginationProperties(20, 100)));
+                new PaginationPolicy(new PaginationProperties(20, 100)), events);
     }
 
     @Test
@@ -63,6 +66,7 @@ class PortfolioServiceTest {
 
         assertEquals("Balanced", response.name());
         assertEquals(4.0, response.toleranceBand());
+        verify(events).publishEvent(any(PortfolioCreated.class));
     }
 
     @Test

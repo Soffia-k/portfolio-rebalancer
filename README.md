@@ -21,6 +21,7 @@ notification to the investor.
 - Gradle
 - Spring Web, Validation, Spring Data JPA, Flyway, Actuator
 - Spring Security 7 (JWT, HS256, BCrypt), Spring Cache
+- Apache Kafka 4 (KRaft, no ZooKeeper), Spring for Apache Kafka
 - PostgreSQL 17, Redis 7 (via Docker Compose)
 - springdoc-openapi (Swagger UI)
 - JUnit 5, Mockito, Testcontainers
@@ -43,6 +44,8 @@ notification to the investor.
 ---
 
 ## 2. Asynchronous operations
+
+Implemented: a `PortfolioCreated` event goes through Kafka and becomes a notification (see 4f). Planned:
 
 - **Portfolio value and drift recalculation**: on every quote update, recalculates the value and deviations.
 - **Rebalancing proposal generation**: when the deviation exceeds the corridor, sends a notification to the investor.
@@ -81,7 +84,7 @@ echo "JWT_SECRET=$(openssl rand -hex 32)" > .env
 docker compose up --build
 ```
 
-Builds the app image (two-stage Dockerfile: JDK build → JRE run), starts PostgreSQL 17 and Redis 7,
+Builds the app image (two-stage Dockerfile: JDK build → JRE run), starts PostgreSQL 17, Redis 7 and Kafka 4,
 waits for their healthchecks, then starts the app with the `prod` profile.
 
 - Swagger UI: http://localhost:8080/swagger-ui.html
@@ -96,10 +99,10 @@ docker compose down          # keep data
 docker compose down -v       # drop data (re-run migrations on next start)
 ```
 
-### 4.2 Local development (app from Gradle, DB and Redis in Docker)
+### 4.2 Local development (app from Gradle, everything else in Docker)
 
 ```bash
-docker compose up -d postgres redis
+docker compose up -d postgres redis kafka
 ./gradlew bootRun            # profile dev is the default
 ```
 
@@ -115,18 +118,20 @@ V4__users.sql — users (`app_users`)
 
 V5__investor_owner.sql — investor owner (`investors.owner_id`)
 
+V6__notifications.sql — notifications created from Kafka events
+
 ## 4a. Profiles and configuration
 
 | Profile | File | Purpose |
 |---|---|---|
 | (common) | `application.yml` | settings shared by all profiles |
-| `dev` (default) | `application-dev.yml` | localhost DB and Redis, SQL logging, training JWT secret |
-| `test` | `src/test/resources/application-test.yml` | tests (DB and Redis from Testcontainers) |
+| `dev` (default) | `application-dev.yml` | localhost DB, Redis and Kafka, SQL logging, training JWT secret |
+| `test` | `src/test/resources/application-test.yml` | tests (DB, Redis and Kafka from Testcontainers) |
 | `prod` | `application-prod.yml` | everything from environment variables |
 
 Profile is chosen with `SPRING_PROFILES_ACTIVE` (e.g. `prod`). In `prod` the DB is configured only via
 `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, Redis via
-`SPRING_DATA_REDIS_HOST`, the JWT key via `JWT_SECRET` (no defaults).
+`SPRING_DATA_REDIS_HOST`, Kafka via `SPRING_KAFKA_BOOTSTRAP_SERVERS`, the JWT key via `JWT_SECRET` (no defaults).
 
 Custom settings (`@ConfigurationProperties`, classes `PaginationProperties`, `JwtProperties`):
 
@@ -157,8 +162,8 @@ If the database or Redis is stopped, status becomes `DOWN`.
 ```
 
 - Unit tests of services (JUnit 5 + Mockito): `src/test/.../service/*ServiceTest`.
-- Integration tests (`*IT`) run the real app against real PostgreSQL and Redis via Testcontainers — **Docker must be running**.
-- `SecurityIT` — 401 / 403 / 204 on the same endpoint, registration, login, access to own data only; `CacheIT` — JSON in Redis, TTL, eviction.
+- Integration tests (`*IT`) run the real app against real PostgreSQL, Redis and Kafka via Testcontainers — **Docker must be running**.
+- `SecurityIT` — 401 / 403 / 204 on the same endpoint, registration, login, access to own data only; `CacheIT` — JSON in Redis, TTL, eviction; `KafkaIT` — created portfolio → notification in the database, repeated event → one notification.
 - CI: GitHub Actions (`.github/workflows/ci.yml`) runs `./gradlew build` on every push.
 
 ## 4d. Authentication and roles
@@ -211,6 +216,49 @@ docker compose exec redis redis-cli get instruments::1         # readable JSON
 docker compose exec redis redis-cli ttl instruments::1         # seconds left, up to 600
 ```
 
+## 4f. Events (Kafka)
+
+```
+POST /portfolios ─► INSERT + COMMIT ─► topic portfolio-events ─► NotificationListener ─► table notifications
+                                                                     │ 3 failed attempts
+                                                                     └─► topic portfolio-events.DLT
+```
+
+- **Event.** `PortfolioCreated` is a separate `record` (package `events`) with its own `eventId` and `occurredAt`.
+  It is published by `POST /portfolios` and `POST /investors/with-portfolio`.
+- **Key** = investor id: all events of one investor go to one partition and keep their order.
+- **Topics** are created by `NewTopic` beans (`KafkaConfig`): `portfolio-events` and `portfolio-events.DLT`, 3 partitions each.
+- **Sent only after commit** (`@TransactionalEventListener(AFTER_COMMIT)`): if the transaction rolls back, there is no message.
+- **Duplicates.** Kafka delivers at least once, so the listener checks `existsByEventId`, and `event_id` is unique in the database.
+- **Failures.** 3 attempts, 1 second apart, then the message goes to `portfolio-events.DLT`.
+  For the demo the listener always fails for users with an email like `...@fail.test`.
+- The user reads own notifications with `GET /api/v1/me/notifications`; the email is taken from the JWT.
+
+In Git Bash on Windows put `MSYS_NO_PATHCONV=1` before these commands, otherwise it changes the `/opt/...` path. PowerShell needs nothing.
+
+```bash
+# topic and its partitions
+docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --describe --topic portfolio-events
+
+# messages with keys (Ctrl+C to stop)
+docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic portfolio-events --from-beginning --property print.key=true
+
+# failed messages
+docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic portfolio-events.DLT --from-beginning
+
+# consumer group and its lag (LAG = messages not processed yet)
+docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 --describe --group notifications
+```
+
+**What happens if Kafka is stopped** (`docker compose stop kafka`, then create a portfolio):
+
+- the portfolio is saved and the client gets 201 (possibly after a pause of up to 5 seconds, `max.block.ms`);
+- the log shows `Event <eventId> was not sent to Kafka` within about 10 seconds;
+- **the event is lost**: the notification will not appear even after Kafka is started again, because nobody resends it.
+
+The fix is the Transactional Outbox pattern (not implemented here): the event is written to an `outbox` table in the same
+transaction as the portfolio, and a scheduled job sends the unsent rows to Kafka and marks them as sent.
+
 ## 5. Endpoints
 
 In addition to the errors listed, protected endpoints return 401 without a token and 403 without the right (see 4d).
@@ -220,6 +268,7 @@ In addition to the errors listed, protected endpoints return 401 without a token
 | POST | `/api/v1/auth/register` | create a user with role `USER` | 201 | 400, 409 |
 | POST | `/api/v1/auth/login` | get a JWT | 200 | 400, 401 |
 | GET | `/api/v1/me/portfolios?page=0&size=20` | portfolios of the current user | 200 | — |
+| GET | `/api/v1/me/notifications?page=0&size=20` | notifications of the current user | 200 | — |
 | GET | `/api/v1/admin/stats` | record counts (`ADMIN`) | 200 | — |
 | GET | `/api/v1/investors?page=0&size=20` | list investors (paginated) | 200 | — |
 | GET | `/api/v1/investors/{id}` | investor by id | 200 | 404 |
@@ -282,7 +331,8 @@ Errors are returned as `ProblemDetail` (RFC 7807), no stack trace:
 - `investors(id, full_name, owner_id)` — `full_name` not null, `owner_id` FK → `app_users` (nullable)
 - `portfolios(id, investor_id, name, tolerance_band)` — `investor_id` FK → `investors`, `tolerance_band > 0`
 - `instruments(id, ticker, name, type)` — `ticker` unique, `type` in (`STOCK`, `BOND`)
-- Indexes: `idx_portfolios_investor` (FK), `idx_investors_owner` (FK), `idx_instruments_type` (search field)
+- `notifications(id, event_id, recipient, text, created_at)` — `event_id` unique (protection from duplicate events)
+- Indexes: `idx_notifications_recipient` (search field), `idx_portfolios_investor` (FK), `idx_investors_owner` (FK), `idx_instruments_type` (search field)
 
 Schema is created **only** by Flyway; `spring.jpa.hibernate.ddl-auto=validate`.
 
@@ -299,6 +349,7 @@ Schema is created **only** by Flyway; `spring.jpa.hibernate.ddl-auto=validate`.
 - `DataIntegrityViolationException` (e.g. concurrent insert of the same ticker) → 409.
 - SQL parameter logging (`org.hibernate.orm.jdbc.bind`) is off even in `dev`: it would print password hashes.
 - Cache writes and evictions run after the transaction commits (`transactionAware`).
+- No Kafka calls inside a database transaction; send errors are logged with `eventId`.
 
 ## 11. Swagger UI
 
@@ -308,7 +359,7 @@ Schema is created **only** by Flyway; `spring.jpa.hibernate.ddl-auto=validate`.
 ## 12. Migrations
 
 Applied migrations are **immutable**. To change the schema — add a new
-`V6__*.sql` with a higher number. Do not edit `V1`–`V5`.
+`V7__*.sql` with a higher number. Do not edit `V1`–`V6`.
 
 ## 13. Verifying persistence
 

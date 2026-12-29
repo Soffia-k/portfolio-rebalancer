@@ -1,4 +1,4 @@
-# Адреса PostgreSQL и Redis подставляет Testcontainers (@ServiceConnection).
+# Адреса PostgreSQL, Redis и Kafka подставляет Testcontainers (@ServiceConnection).
 app:
   jwt:
     secret: test-only-secret-0123456789-0123456789

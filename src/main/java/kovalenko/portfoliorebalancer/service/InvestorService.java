@@ -2,6 +2,7 @@ package kovalenko.portfoliorebalancer.service;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -17,6 +18,7 @@ import kovalenko.portfoliorebalancer.dto.PortfolioResponse;
 import kovalenko.portfoliorebalancer.dto.InvestorUpdateRequest;
 import kovalenko.portfoliorebalancer.config.PaginationPolicy;
 import kovalenko.portfoliorebalancer.dto.PageResponse;
+import kovalenko.portfoliorebalancer.events.PortfolioCreated;
 import kovalenko.portfoliorebalancer.exception.BusinessRuleException;
 import kovalenko.portfoliorebalancer.exception.NotFoundException;
 import kovalenko.portfoliorebalancer.repository.AppUserRepository;
@@ -32,15 +34,18 @@ public class InvestorService {
     private final PortfolioRepository portfolioRepository;
     private final AppUserRepository userRepository;
     private final PaginationPolicy paginationPolicy;
+    private final ApplicationEventPublisher events;
 
     public InvestorService(InvestorRepository investorRepository,
                            PortfolioRepository portfolioRepository,
                            AppUserRepository userRepository,
-                           PaginationPolicy paginationPolicy) {
+                           PaginationPolicy paginationPolicy,
+                           ApplicationEventPublisher events) {
         this.investorRepository = investorRepository;
         this.portfolioRepository = portfolioRepository;
         this.userRepository = userRepository;
         this.paginationPolicy = paginationPolicy;
+        this.events = events;
     }
 
     @Transactional(readOnly = true)
@@ -74,6 +79,8 @@ public class InvestorService {
         Portfolio portfolio = portfolioRepository.save(
                 new Portfolio(investor, request.portfolioName(), request.toleranceBand()));
         log.info("Investor {} created with portfolio {}", investor.getId(), portfolio.getId());
+        events.publishEvent(PortfolioCreated.of(
+                portfolio.getId(), investor.getId(), portfolio.getName(), user.email()));
         return new InvestorWithPortfolioResponse(
                 toResponse(investor),
                 new PortfolioResponse(portfolio.getId(), investor.getId(),

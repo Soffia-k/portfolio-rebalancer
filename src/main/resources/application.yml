@@ -23,6 +23,21 @@ spring:
     type: redis
     redis:
       time-to-live: 10m
+  kafka:
+    producer:
+      acks: all
+      value-serializer: org.springframework.kafka.support.serializer.JacksonJsonSerializer
+      properties:
+        # Если Kafka недоступна, ошибка появится в логе через секунды, а не через 2 минуты
+        "[max.block.ms]": 5000
+        "[request.timeout.ms]": 5000
+        "[delivery.timeout.ms]": 10000
+    consumer:
+      group-id: notifications
+      auto-offset-reset: earliest
+      value-deserializer: org.springframework.kafka.support.serializer.JacksonJsonDeserializer
+      properties:
+        "[spring.json.trusted.packages]": kovalenko.portfoliorebalancer.events
 
 server:
   port: 8080

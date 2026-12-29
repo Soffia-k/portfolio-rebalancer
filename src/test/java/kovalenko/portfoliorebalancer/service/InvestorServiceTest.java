@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.access.AccessDeniedException;
 
 import java.util.Optional;
@@ -36,13 +37,14 @@ class InvestorServiceTest {
     @Mock InvestorRepository investors;
     @Mock PortfolioRepository portfolios;
     @Mock AppUserRepository users;
+    @Mock ApplicationEventPublisher events;
 
     InvestorService service;
 
     @BeforeEach
     void setUp() {
         service = new InvestorService(investors, portfolios, users,
-                new PaginationPolicy(new PaginationProperties(20, 100)));
+                new PaginationPolicy(new PaginationProperties(20, 100)), events);
     }
 
     @Test
